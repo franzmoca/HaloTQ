@@ -1,74 +1,77 @@
 # HaloTQ
 
-**HaloTQ** is a low-bit LLM weight quantization format designed from the ground up for **AMD Strix Halo (`gfx1151`)** and RDNA 3.5 unified-memory GPUs.
+HaloTQ is a weight quantization format for large language models on **AMD Strix Halo** (`gfx1151`). It stores weights
+at 2.5 to 5 bits each, in a layout made for this GPU's compute units and memory.
 
-> **Why another quantization format?**
-> Strix Halo gives you 128+ GiB of unified memory and strong INT8/FP16 matrix compute, so you can run 100B+ MoE models locally — **but it has no hardware FP4/FP8 tensor cores**, and 32-bit integer multiplies run at quarter speed.
->
-> Existing formats force an awkward tradeoff on this hardware:
-> - **GGUF (`Q4_K_M`)** has fast prefill, but uses ~15–20% more memory and leaves decode speed on the table.
-> - **EXL3** is compact and accurate, but its codebook math relies on 32-bit integer multiplies and two-sided transforms that slow down RDNA 3.5 load times and prefill.
->
-> **HaloTQ** bridges that gap: trellis-grade accuracy and compact size, with decode and prefill speeds that match or beat GGUF on RDNA 3.5.
+The first model is [Hy4.1 Flash](https://huggingface.co/tencent/Hy4.1-flash), a mixture-of-experts model that needs
+75 GiB of memory at about 4 bits per weight.
 
----
+> **Status: experimental.** One model, one GPU, one runtime. The format may still change.
 
-## How It Works (The Short Version)
+## Results
 
-HaloTQ is built around three simple ideas that fit together cleanly on RDNA 3.5:
+Hy4.1 Flash against its BF16 original, over 85,366 tokens written by the model:
+
+| | HaloTQ 4.0 bpw | EXL3 4.0 bpw | GGUF Q4_K_M |
+|---|---:|---:|---:|
+| Mean KL from BF16 (lower is better) | **0.0141** | 0.0144 | 0.0155 |
+| Same top token as BF16 | **96.81%** | 96.61% | 96.49% |
+| NLL above BF16 (lower is better) | 0.0088 | **0.0064** | 0.0088 |
+| Memory for weights | 75.4 GiB | **74.9 GiB** | 90.9 GiB |
+
+HaloTQ is closer to BF16 than Q4_K_M in 15.5 GiB less memory. Against EXL3 the result is split: HaloTQ picks
+BF16's top token slightly more often, EXL3 has the better NLL, and the KL difference is too small to measure.
+
+[All results, intervals and method](benchmarks/hy4.1-flash.md)
+
+## How it works
 
 ```mermaid
 flowchart LR
-    A["Input Activations (x)"] --> B["WHT-128 Rotate + Int8 Quant"]
-    W["Packed .htq Weights (2.5–5.0 bpw)"] --> C["24-bit Hash Trellis Decode (in registers, zero LDS)"]
-    B --> D["RDNA 3.5 v_dot4 / INT8 WMMA"]
-    C --> D
-    D --> E["Multiply by Row Scale (s_row)"]
+    W["Packed weights"] --> D["Trellis decode<br/>in registers"]
+    X["Activations"] --> H["Hadamard transform<br/>and int8"]
+    D --> M["int8 dot products"]
+    H --> M
+    M --> S["Row scale"]
 ```
 
-1. **Smooth outliers once (`WHT-128`):**
-   Every 128-element input group is rotated with a fast Walsh-Hadamard Transform. That spreads weight outliers into a predictable Gaussian-like distribution, so a single fixed codebook works well across the whole model — and because we only rotate the *input* side, there is no extra transform on the output.
-2. **Decode weights purely in registers (zero lookup tables):**
-   Instead of reading large codebook tables from shared memory (which causes bank conflicts) or running slow 32-bit integer multiplies, HaloTQ uses a 16-bit trellis whose codebook is computed on the fly with **24-bit integer multiply-add** — a full-rate, single-cycle instruction on RDNA 3.5. It supports clean half-bit steps from **`2.5 bpw` to `5.0 bpw`** (`B2` 2-weights-per-step for MoE experts, `1D` 1-weight-per-step for sensitive attention layers).
-3. **Store tiles in GPU-native order:**
-   Decoded weights are signed 8-bit integers (`[-126, +126]`), so prefill feeds straight into RDNA 3.5's `16×16×16` `int8` WMMA instructions and single-token decode runs directly on `v_dot4` at ~93–100% of LPDDR5X memory bandwidth. Shards are laid out in contiguous `256×128` tile runs for fast loading and zero-repack disk streaming.
+1. **Rotate.** A Hadamard transform over every 128 inputs spreads outliers, so one fixed codebook fits every matrix.
+   Only the input side is rotated, so outputs need no transform.
+2. **Code with a trellis.** Each code depends on the ones before it, which gives more precision for the same bits. The
+   values come from a small formula, not a table, so decoding needs no table lookups.
+3. **Store for the GPU.** Weights are packed in the order the kernels read them, and load without repacking.
 
-*(Note: HaloTQ is a **weight** quantization format, not a KV-cache compressor. The name comes from **Strix Halo** + **Transform Quantization**.)*
+**Why Strix Halo needs this:** its GPU has a lot of compute for its memory bandwidth, so decoding a compact format can
+cost less time than reading a larger one. It has no FP4 or FP8 matrix instructions, and 32-bit integer multiplies are
+slow. HaloTQ decodes to int8 and needs only 24-bit multiplies.
 
----
+## Bit rates
 
-## First Model Result: Hy 4.1 Flash
+| Mode | Bits per weight | Meant for |
+|---|---|---|
+| `B2_5`, `B2_6`, `B2_7`, `B2_8` | 2.5, 3.0, 3.5, 4.0 | Experts |
+| `1D_3`, `1D_4`, `1D_5` | 3.0, 4.0, 5.0 | Attention and dense layers |
 
-Our first full-scale checkpoint — **`tencent/Hy4.1-flash`** (`4.0 bpw` MoE + `5.0 bpw` attention, `75.39 GiB` resident) — is already running in Gufo on Radeon 8060S (`gfx1151`):
+The Hy4.1 Flash checkpoint uses `B2_8` and `1D_5`. The other modes work, but have not been tested on a whole model.
 
-- **Compact:** `15.5 GiB` smaller than `Q4_K_M` (`75.39 GiB` vs `90.91 GiB`), leaving ~39 GiB free on a 128 GiB machine for 1M context, vision, and speculative drafting.
-- **Fastest across the board:** `12.2 s` load (`4×` faster than EXL3), `998 tok/s` prefill (`pp2048`), `25.4 tok/s` sampled AR decode (`+22.9%` over `Q4_K_M`), and `36.4–37.6 tok/s` with DFly 2.1 speculative decoding (`+5.0%` over EXL3 at default `T=0.9`).
-- **Highest overall fidelity:** `#1` in 6-domain exact BF16 KL divergence (`0.2452` mean KL across 24,552 tokens — beating both `EXL3 4.0bpw` and `Q4_K_M`, with standout gains on coding and math).
+## Use it
 
-See **[`benchmarks/hy4.1-flash.md`](benchmarks/hy4.1-flash.md)** for the complete methodology and head-to-head tables.
+| | |
+|---|---|
+| Runtime | [hy4-gufo-extension](https://github.com/franzmoca/hy4-gufo-extension) for Gufo, on Linux |
+| Weights | [Hy4.1-flash-HaloTQ-v4](https://huggingface.co/Tsuru93/Hy4.1-flash-HaloTQ-v4) on Hugging Face |
+| Hardware | Strix Halo with 128 GB, and a fast SSD |
 
----
+Setup instructions are on the model page.
 
-## Supported Bitrates
+## In this repository
 
-| Family | Modes | Bitrates | Best For |
-|---|---|---|---|
-| **`B2`** (2D vector trellis) | `B2_5`, `B2_6`, `B2_7`, `B2_8` | `2.5, 3.0, 3.5, 4.0 bpw` | MoE routed experts & bulk weights |
-| **`1D`** (1D scalar trellis) | `1D_3`, `1D_4`, `1D_5` | `3.0, 4.0, 5.0 bpw` | Attention projections & dense MLPs |
+- [SPEC.md](SPEC.md): the format, in enough detail to write a decoder.
+- [reference/halotq.py](reference/halotq.py): a decoder in plain NumPy, to check another one against.
+- [benchmarks/hy4.1-flash.md](benchmarks/hy4.1-flash.md): results for Hy4.1 Flash.
 
----
+The quantizer is not released yet.
 
-## Repository Contents & Roadmap
+## Name and license
 
-- **[`SPEC.md`](SPEC.md)** — Complete binary layout, trellis math, hash constants, and `halotq.json` manifest specification (`halotq-v1`).
-- **[`benchmarks/hy4.1-flash.md`](benchmarks/hy4.1-flash.md)** — Detailed Hy 4.1 Flash quality and speed benchmarks on Strix Halo (`gfx1151`).
-
-**Coming next:**
-- Standalone reference encoder/decoder (C++ & Python) with bit-exact test vectors
-- Packaged CUDA & HIP quantizer CLI (`B2`/`1D` Act-Order GPTQ + routing-weighted MoE Hessians + `gamma_H` energy preservation)
-- Optional post-hoc `+0 B` KL row-scale healing pass
-- Recipes for `3.0–3.5 bpw` compact checkpoints and NVMe-streamed `DeepSeek V4.1 Flash`
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+Strix **Halo** + **T**ransform **Q**uantization. MIT, see [LICENSE](LICENSE). Model weights keep their own license.

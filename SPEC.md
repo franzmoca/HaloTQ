@@ -1,188 +1,168 @@
-# HaloTQ Format Specification (`halotq-v1`)
+# HaloTQ format (`halotq-v1`)
 
-This document specifies the mathematical definition, binary tile layout, and manifest schema for **HaloTQ** (`.htq` weight shards + `halotq.json`).
+A HaloTQ checkpoint is a directory with a manifest, `halotq.json`, and binary shards, `*.htq`. This document says how
+to turn them back into weights. [`reference/halotq.py`](reference/halotq.py) follows it section by section.
 
----
+All integers and floats are little-endian. `[out, in]` is a matrix with `out` rows and `in` columns, as in
+`y = W x`.
 
-## 1. Supported Quantization Modes
+## 1. Modes
 
-HaloTQ quantizes a weight matrix `W` of shape `[out, in]` (where `out % 256 == 0` and `in % 128 == 0`) along the input dimension after applying a block-diagonal 128-point Walsh-Hadamard Transform (`H_128`).
+A mode is a pair `(V, step_bits)`: each trellis step reads `step_bits` bits and produces `V` weights.
 
-Each HaloTQ tensor uses one of 7 valid `(V, step_bits)` modes:
+| Mode | `V` | `step_bits` | Bits per weight | `B` |
+|---|---:|---:|---:|---:|
+| `B2_5` | 2 | 5 | 2.5 | 5 |
+| `B2_6` | 2 | 6 | 3.0 | 6 |
+| `B2_7` | 2 | 7 | 3.5 | 7 |
+| `B2_8` | 2 | 8 | 4.0 | 8 |
+| `1D_3` | 1 | 3 | 3.0 | 6 |
+| `1D_4` | 1 | 4 | 4.0 | 8 |
+| `1D_5` | 1 | 5 | 5.0 | 10 |
 
-| Mode | `V` (weights / step) | `step_bits` | Effective Weight Rate | Bytes / Col / 16-Row Tile (`B`) | Typical Use |
-|---|---:|---:|---:|---:|---|
-| `B2_5` | `2` | `5` | `2.50 bpw` | `5` | Ultra-compact MoE experts |
-| `B2_6` | `2` | `6` | `3.00 bpw` | `6` | Compact MoE experts |
-| `B2_7` | `2` | `7` | `3.50 bpw` | `7` | Balanced MoE experts |
-| `B2_8` | `2` | `8` | `4.00 bpw` | `8` | High-quality MoE experts |
-| `1D_3` | `1` | `3` | `3.00 bpw` | `6` | Compact dense projections |
-| `1D_4` | `1` | `4` | `4.00 bpw` | `8` | Balanced dense projections |
-| `1D_5` | `1` | `5` | `5.00 bpw` | `10` | High-precision attention / dense |
+`B = 16 * step_bits / (8 * V)` is the number of bytes for 16 weights of one column. No other pair is valid. `out` must
+be a multiple of 256 and `in` a multiple of 128.
 
-Bytes per column per 16-row tile:
+The bit rate leaves out the row scales, which add `32 / in` bits per weight: 0.02 for `in = 1536`.
 
-```text
-B(V, step_bits) = 2 * step_bits   if V == 1
-                = step_bits       if V == 2
-```
+## 2. Transform
 
----
-
-## 2. Input Transform (`WHT-128`)
-
-Every 128-element input block `x` is transformed in-place by the normalized Sylvester Walsh-Hadamard Transform:
+Weights are stored rotated on the input side. `H` is the 128 × 128 Sylvester Hadamard matrix divided by `sqrt(128)`:
 
 ```text
-x_rot = (1 / sqrt(128)) * H_128 * x
-inv_sqrt_128 = 0.08838834764831845f
+H[i][j] = (-1)^popcount(i & j) / sqrt(128)
 ```
 
-Because `H_128 / sqrt(128)` is symmetric and orthogonal (`H_128^T * H_128 = 128 * I`), the linear product is preserved:
+`H` is symmetric and its own inverse. It applies to every block of 128 consecutive inputs, for weights and
+activations alike:
 
 ```text
-W * x = (W * H_128 / sqrt(128)) * (H_128 / sqrt(128) * x) = W_rot * x_rot
+W_rot = W H        x_rot = H x        W x = W_rot x_rot
 ```
 
-Quantization is performed on `W_rot` (1-sided rotation). At inference time, activations are rotated once via `WHT-128` (and optionally quantized to symmetric per-group `int8` for `v_dot4` / `iu8` WMMA); no inverse Hadamard transform is required on outputs.
+So a runtime rotates the activations once and leaves the outputs alone. To recover `W`, apply `H` to each block of
+128 values in every row of `W_rot`.
 
----
+## 3. Codes to weights
 
-## 3. Computed-Hash 16-Bit Tail-Biting Trellis Codebook
+Each column is coded on its own, in **runs** of 256 rows. A run has 16 **tiles** of 16 rows, and each tile holds one
+`8 * B`-bit integer per column, `code`.
 
-Each column `j` of a 256-row run (`16` tiles of `16` rows each) is encoded as a **16-bit tail-biting shift-register trellis** (`state` in `[0, 65535]`):
+**State.** Decoding keeps a 16-bit state `s`. A tile starts from the low 16 bits of the `code` of the tile before
+it, in the same column and run. Tile 0 starts from tile 15. Every tile can therefore be decoded on its own.
 
-- Tile `t` (`0..15` within its 256-row run) initializes its starting 16-bit state `s` from the low 16 bits of the previous tile `prev = (t - 1) & 15` in the same run (wrapping from tile `15` to tile `0`, hence *tail-biting*).
-- Each 16-row tile executes `steps = 16 / V` transitions (`16` steps for `V = 1`, `8` steps for `V = 2`).
-- At step `st_i` (`0 .. steps - 1`), a `step_bits`-wide symbol `sym` is extracted MSB-first at bit offset `bit = (steps - 1 - st_i) * step_bits` and shifted into the 16-bit state:
+**Steps.** A tile takes `16 / V` steps. Step `i` reads its symbol from the top of `code` downwards:
 
-```cpp
-s = ((s << step_bits) | sym) & 0xFFFFU;
+```text
+steps  = 16 / V
+symbol = (code >> ((steps - 1 - i) * step_bits)) & (2^step_bits - 1)
+s      = ((s << step_bits) | symbol) & 0xFFFF
 ```
 
-- Each state `s` maps directly to `1` (`V = 1`) or `2` (`V = 2`) signed `int8` codebook integers in `[-126, +126]` via a 4-byte Irwin-Hall Gaussian hash using **24-bit multipliers** (compiling to full-rate `v_mad_u32_u24` on RDNA 3.5):
+**Values.** The new state gives `V` integers from -126 to 126:
 
-```cpp
-constexpr uint32_t kA0 = 0xB5297BU;
-constexpr uint32_t kB0 = 0x2545F491U;
-constexpr uint32_t kA1 = 0xF5A8B3U;
-constexpr uint32_t kB1 = 0xE635B171U;
-
-inline int8_t CodebookQ(uint32_t state, uint32_t a, uint32_t b) {
-  const uint32_t h = (state * a + b) & 0x3F3F3F3FU;
-  return static_cast<int8_t>(
-      int((h & 63U) + ((h >> 8) & 63U) + ((h >> 16) & 63U) + ((h >> 24) & 63U)) - 126);
+```c
+int8_t value(uint32_t s, uint32_t a, uint32_t b) {
+  uint32_t h = (s * a + b) & 0x3F3F3F3F;  // modulo 2^32
+  return (h & 63) + (h >> 8 & 63) + (h >> 16 & 63) + (h >> 24 & 63) - 126;
 }
 ```
 
-- For `V = 1`: row `t * 16 + st_i` gets `CodebookQ(s, kA0, kB0)`.
-- For `V = 2`: row `t * 16 + st_i * 2` gets `CodebookQ(s, kA0, kB0)`, and row `t * 16 + st_i * 2 + 1` gets `CodebookQ(s, kA1, kB1)`.
+| | `a` | `b` | Row in the tile |
+|---|---|---|---|
+| First value | `0xB5297B` | `0x2545F491` | `i * V` |
+| Second value, `V = 2` only | `0xF5A8B3` | `0xE635B171` | `i * V + 1` |
 
-Dequantized rotated weights are reconstructed as:
+`s` has 16 bits and `a` 24, so a 24-bit multiply-add gives the same result.
 
-```text
-W_rot_hat[r, j] = s_row[r] * Q[r, j]     (Q[r, j] in [-126, +126])
-```
-
-where `s_row` is stored as one `float16` (or `float32`, per manifest) scale per output row (and per expert for 3D MoE tensors).
-
----
-
-## 4. Binary Memory Layout (Run-Group-Contiguous Planar Tiles)
-
-To maximize coalesced 128-bit wave32 loads on `gfx1151` without shared-memory staging, codes are stored in **run-group-contiguous planar order**:
+**Weights.** Each row has one scale:
 
 ```text
-[expert : 0 .. E - 1]
-  [run  : 0 .. (out / 256) - 1]       // 256 output rows = 16 tiles of 16 rows
-    [g  : 0 .. (in / 128) - 1]        // 128-column WHT group
-      [tin : 0 .. 15]                 // tile index within run
-        [plane_u16 : 0 .. (B / 2) - 1]// 128 x uint16_t (256 bytes, little-endian)
-        [plane_u8  : if (B & 1)]      // 128 x uint8_t  (128 bytes)
+W_rot[r][j] = scale[r] * value[r][j]
 ```
 
-Total `uint32_t` code words and bytes per matrix (`out x in`):
+## 4. Layout of the codes
+
+The codes of a matrix are nested in this order, outermost first:
 
 ```text
-code_words = (out / 256) * in * 4 * B
-code_bytes = 4 * code_words = (out * in * B) / 16
+expert             0 .. experts - 1
+  run              0 .. out / 256 - 1      256 rows
+    group          0 .. in / 128 - 1       128 columns
+      tile         0 .. 15                 16 rows
+        planes                             128 * B bytes
 ```
 
-`code_bytes` equals the exact bit-packed weight size with **zero padding overhead**.
+A tile's 128 columns are split into planes, starting from the least significant bits:
 
----
+- `B / 2` planes (rounded down) of 128 `uint16`. Plane `p` holds bits `16p` to `16p + 15` of each column's `code`.
+- If `B` is odd, one last plane of 128 `uint8` with the top 8 bits.
 
-## 5. Container & Manifest Format (`.htq` + `halotq.json`)
+There is no padding:
 
-A HaloTQ checkpoint directory contains:
-- **`halotq.json`** — JSON manifest with format metadata, integrity hashes, and tensor byte ranges
-- **`trunk.htq` + `layer_00.htq .. layer_NN.htq`** — Raw binary weight shards (each tensor aligned to 64-byte boundaries)
+```text
+codes_bytes  = experts * out * in * B / 16
+scales_bytes = experts * out * 4
+```
 
-### Manifest Top-Level Fields
+Scales are `float32`, `[experts][out]`.
+
+## 5. Manifest
 
 ```json
 {
   "format": "halotq-v1",
   "quantizer_version": "halotq-v3.0",
-  "recipe_sha256": "<sha256 of quantization recipe + corpus>",
-  "weights_sha256": "<sha256 across all shard sha256s>",
-  "config_gguf": "/path/to/config-shard.gguf",
-  "engram_gguf": "/path/to/engram-shard.gguf",
+  "weights_sha256": "96e6f7a6...",
+  "recipe": {},
   "shards": {
-    "layer_01.htq": { "bytes": 1931505024, "sha256": "..." }
+    "layer_00.htq": { "bytes": 188886400, "sha256": "08ef37c3..." }
   },
   "tensors": {}
 }
 ```
 
-### Tensor Entry Types
+| Field | Required | Meaning |
+|---|---|---|
+| `format` | yes | `halotq-v1` |
+| `tensors` | yes | One entry per tensor, below |
+| `shards` | no | Size and SHA-256 of each shard. A reader must reject a shard of another size |
+| `quantizer_version`, `recipe`, `recipe_sha256`, `weights_sha256` | no | How the checkpoint was made. Not needed to read it |
 
-1. **`"kind": "halotq"`** (quantized 2D dense or 3D MoE tensor):
+**A quantized tensor.** `experts` is 1 for a plain matrix.
 
 ```json
-{
-  "shard": "layer_01.htq",
-  "kind": "halotq",
-  "v": 2,
-  "step_bits": 8,
-  "dims": [512, 1536, 1536],
-  "codes_offset": 123456,
-  "codes_bytes": 603979776,
-  "scales_offset": 604103232,
-  "scales_bytes": 1572864,
-  "scales_dtype": "f16"
+"blk.0.attn_q_b.weight": {
+  "shard": "layer_00.htq", "kind": "halotq",
+  "v": 1, "step_bits": 5,
+  "experts": 1, "out": 8192, "in": 1024,
+  "codes_offset": 167869824, "codes_bytes": 5242880,
+  "scales_offset": 173112704, "scales_bytes": 32768
 }
 ```
 
-2. **`"kind": "raw"`** (unquantized or GGML-packed trunk tensors such as norms, routers, `Q8_0` embeddings/projections, `BF16` LM head):
+**Any other tensor** is stored as in a GGUF file: `ggml_type` is GGML's type number, and `dims` is in GGML's order, with
+the row length first.
 
 ```json
-{
-  "shard": "layer_01.htq",
-  "kind": "raw",
-  "ggml_type": 8,
-  "dims": [3072, 1024],
-  "offset": 12416,
-  "bytes": 3342336
+"blk.0.attn_q_a.weight": {
+  "shard": "layer_00.htq", "kind": "raw",
+  "ggml_type": 8, "dims": [3072, 1024],
+  "offset": 12416, "bytes": 3342336
 }
 ```
 
----
+Offsets count from the start of the shard. They must be multiples of 4, ranges must not overlap, and byte counts must
+match the formulas above. The quantizer aligns every range to 64 bytes.
 
-## 6. Reference Quantization Recipe (`halotq-v3.0`)
+Tensor names are those of the model's GGUF.
 
-The v3 quantizer targets optimal fidelity within the exact same `halotq-v1` wire format (`+0 B` storage overhead):
+## 6. Hy4.1 Flash
 
-1. **Single-document calibration** (zero cross-document seams in calibration sequences).
-2. **Exact FP64 Act-Order GPTQ** via reverse Cholesky + LAPACK `dtrtri` (with strict `0/0` fallback verification).
-3. **Routing-weight-aware MoE Hessians**:
-   ```text
-   H_e = sum_t(w[t, e]^2 * x_t * x_t^T) / sum_t(w[t, e]^2)
-   ```
-   with Kish effective-sample-size shrinkage toward the global layer Hessian for low-hit experts.
-4. **16-bit tail-biting Viterbi encoding** with `sim_a8` activation-quantization-aware scale calibration.
-5. **Closed-form H-weighted per-row scale polish + `gamma_H` output-energy preservation**:
-   ```text
-   gamma_H = clamp(sqrt(tr(W * H * W^T) / tr(W_hat * H * W_hat^T)), 1.0, 1.5)
-   ```
-   folded directly into `s_row` (`+0 B` storage, `+0` runtime cost).
+A Hy4.1 Flash checkpoint also has the original `config.json` and `tokenizer.json`, and two things for its Engram, a
+lookup table that stays on disk:
+
+- **`engram_gguf`**, a manifest field: the path of the GGUF file with `per_layer_token_embd.weight`. A relative path
+  starts at the checkpoint directory.
+- **`engram_index.safetensors`**: the hash multipliers, head sizes and token map that locate rows in that table, under
+  the original checkpoint's tensor names.
