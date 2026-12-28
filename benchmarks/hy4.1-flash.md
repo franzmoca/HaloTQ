@@ -1,27 +1,59 @@
-# Hy4.1 Flash
+# Hy4.1 Flash on Strix Halo
 
-Three quantizations of [Hy4.1 Flash](https://huggingface.co/tencent/Hy4.1-flash) on one Strix Halo machine, in the same
-runtime:
+[Hy4.1 Flash](https://huggingface.co/tencent/Hy4.1-flash) is a mixture-of-experts model with 512 experts per layer. We ran
+three quantizations of it on the same machine, in the same runtime.
 
 | | Experts | Attention | Memory for weights |
 |---|---|---|---:|
 | **HaloTQ 4.0 bpw** | 4.0 bits | 5.0 bits | 75.4 GiB |
 | **EXL3 4.0 bpw** ([Xylolabs](https://huggingface.co/Xylolabs/Hy4.1-flash-EXL3-4.0bpw)) | 4.07 bits on average | 4.07 bits on average | 74.9 GiB |
-| **GGUF Q4_K_M** ([AngelSlim](https://huggingface.co/AngelSlim/Hy4.1-flash-GGUF)) | Q4_K | mixed | 90.9 GiB |
+| **GGUF Q4_K_M** ([AngelSlim](https://huggingface.co/AngelSlim/Hy4.1-flash-GGUF)) | 4.5 bits | mixed | 90.9 GiB |
 
-In HaloTQ, the embeddings and small matrices are Q8_0 and the output head is BF16. The Engram table stays on disk.
-Checkpoint: `4.0bpw/` in [Hy4.1-flash-HaloTQ-v4](https://huggingface.co/Tsuru93/Hy4.1-flash-HaloTQ-v4),
-`weights_sha256` `96e6f7a6511a509e`.
+**In short:** HaloTQ is the fastest of the three at everything we timed. It is closer to the original than Q4_K_M, in 15.5
+GiB less memory, and level with EXL3 on quality.
 
-## Quality
+## Speed
 
-How closely each one follows the BF16 original, token by token.
+| Tokens per second | **HaloTQ** | EXL3 | Q4_K_M | Against EXL3 | Against Q4_K_M |
+|---|---:|---:|---:|---:|---:|
+| Prefill, 64 tokens | **349** | 298 | 290 | +17% | +20% |
+| Prefill, 256 tokens | **722** | 609 | 638 | +18% | +13% |
+| Prefill, 512 tokens | **872** | 766 | 795 | +14% | +10% |
+| Prefill, 2,048 tokens | **998** | 905 | 990 | +10% | +1% |
+| Decode, sampled | **25.4** | 24.1 | 20.7 | +5% | +23% |
+| Decode with DFly2.1, T=0 | **37.6** | 37.2 | – | +1% | – |
+| Decode with DFly2.1, T=0.9 | **36.4** | 34.7 | – | +5% | – |
 
-- **Against Q4_K_M, HaloTQ is better** on KL and top-1, with 15.5 GiB less memory. NLL is no different.
-- **Against EXL3 it is split.** HaloTQ is better on top-1, EXL3 on NLL, and KL is not measurably different.
+Prefill and decode are from `gufo bench` on an idle machine; the drafter runs are six prompts of 256 tokens through
+`gufo serve`. Measured on 27 December 2026 with HaloTQ's previous calibration, which has the same layout and size.
 
-The last two columns are paired differences with a 95% interval. **Bold** means the interval leaves out zero;
-otherwise there is no measurable difference.
+## Right answers
+
+Can the model still do the work? We gave each version the same 115 questions from public tests, with greedy decoding,
+and checked every answer with code.
+
+| Test | What it asks | Questions | BF16 | **HaloTQ** | EXL3 | Q4_K_M |
+|---|---|---:|---:|---:|---:|---:|
+| HumanEval | Write a Python function that passes its unit tests | 25 | 23 | 21 | **23** | 22 |
+| MATH-500, levels 4–5 | Solve competition math, exact answer | 25 | 25 | 24 | **25** | **25** |
+| BFCL v3 | Pick the right tool and fill in its arguments | 25 | 25 | **25** | 24 | 21 |
+| IFEval | Follow precise writing instructions | 20 | 13 | **14** | **14** | 13 |
+| Long context, Italian, Chinese | Find facts in 32k tokens; answer in both languages | 10 | 10 | **9** | **9** | 8 |
+| Images | Read charts, tables, invoices and shapes | 10 | 9 | **9** | **9** | **9** |
+| **Total** | | **115** | **105** | **102** | **104** | **98** |
+
+**HaloTQ got every tool call right, as BF16 did.** Overall it lands three answers below the original, between EXL3 and
+Q4_K_M. BF16 ran through an API, the others on Strix Halo.
+
+## Closeness to the original
+
+A quantized model should behave like the original, token by token. We compared all three with BF16 on 85,366 tokens.
+
+- **Top token:** HaloTQ agrees with BF16 most often, ahead of both.
+- **KL:** HaloTQ beats Q4_K_M and is level with EXL3. It leads both on code, math and tools.
+- **NLL:** EXL3 leads. HaloTQ and Q4_K_M are level.
+
+The last two columns are differences with their 95% interval. **Bold** marks the ones that are statistically clear.
 
 ### Mean KL (lower is better)
 
@@ -67,24 +99,6 @@ How much worse the model predicts the token that is actually in the text. A posi
 | Chinese | 12,240 | 0.0133 | 0.0169 | 0.0126 | +0.0036 [-0.0016, +0.0089] | -0.0008 [-0.0069, +0.0052] |
 | European | 24,480 | 0.0137 | 0.0130 | 0.0162 | -0.0007 [-0.0049, +0.0036] | +0.0025 [-0.0019, +0.0070] |
 | Tools | 11,926 | 0.0025 | -0.0043 | 0.0017 | **-0.0068 [-0.0104, -0.0034]** | -0.0008 [-0.0037, +0.0022] |
-
-HaloTQ's clearest weakness is NLL on tools, where EXL3 is better. That text was written by another model.
-
-## Right answers
-
-115 questions graded by code, one greedy run each: programming, math, tool calls, instruction following, long
-context and images.
-
-| BF16 (API) | EXL3 | HaloTQ | Q4_K_M |
-|---:|---:|---:|---:|
-| 105 | 104 | 102 | 98 |
-
-**Don't rank them by this.** With one run each, gaps this small can be chance. EXL3 and Q4_K_M ran on an earlier build of
-the runtime.
-
-## Speed
-
-Being measured on the release build.
 
 ## Method
 

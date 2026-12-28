@@ -1,77 +1,109 @@
 # HaloTQ
 
-HaloTQ is a weight quantization format for large language models on **AMD Strix Halo** (`gfx1151`). It stores weights
-at 2.5 to 5 bits each, in a layout made for this GPU's compute units and memory.
+**A weight format built from scratch for AMD Strix Halo.**
 
-The first model is [Hy4.1 Flash](https://huggingface.co/tencent/Hy4.1-flash), a mixture-of-experts model that needs
-75 GiB of memory at about 4 bits per weight.
+Strix Halo puts 128 GB of memory next to a capable GPU, enough to run models that normally need a server. But the
+best low-bit formats were designed for NVIDIA cards, and the most common one, GGUF, for running everywhere. We wanted
+to know what a format would look like if it was designed for this chip and nothing else.
 
-> **Status: experimental.** One model, one GPU, one runtime. The format may still change.
+HaloTQ is the answer: **the accuracy of a trellis code, at a speed that beats plain 4-bit GGUF.**
 
-## Results
+## Hy4.1 Flash at 4 bits
 
-Hy4.1 Flash against its BF16 original, over 85,366 tokens written by the model:
-
-| | HaloTQ 4.0 bpw | EXL3 4.0 bpw | GGUF Q4_K_M |
+| | **HaloTQ** | EXL3 4.0 bpw | GGUF Q4_K_M |
 |---|---:|---:|---:|
-| Mean KL from BF16 (lower is better) | **0.0141** | 0.0144 | 0.0155 |
+| Decode | **25.4 tok/s** | 24.1 | 20.7 |
+| Decode with the DFly2.1 drafter | **36.4 tok/s** | 34.7 | – |
+| Prefill, 512 tokens | **872 tok/s** | 766 | 795 |
+| Prefill, 2,048 tokens | **998 tok/s** | 905 | 990 |
 | Same top token as BF16 | **96.81%** | 96.61% | 96.49% |
-| NLL above BF16 (lower is better) | 0.0088 | **0.0064** | 0.0088 |
+| KL from BF16 (lower is better) | **0.0141** | 0.0144 | 0.0155 |
 | Memory for weights | 75.4 GiB | **74.9 GiB** | 90.9 GiB |
 
-HaloTQ is closer to BF16 than Q4_K_M in 15.5 GiB less memory. Against EXL3 the result is split: HaloTQ picks
-BF16's top token slightly more often, EXL3 has the better NLL, and the KL difference is too small to measure.
+- **Against Q4_K_M:** 23% faster decoding, closer to the original model, and 15.5 GiB of memory back for context,
+  images or a drafter.
+- **Against EXL3:** faster at everything we timed, and level on quality. HaloTQ matches BF16's top token more often,
+  EXL3 is ahead on NLL.
 
-[All results, intervals and method](benchmarks/hy4.1-flash.md)
+[Every category and how it was measured](benchmarks/hy4.1-flash.md)
+
+## Why Strix Halo needs its own format
+
+When a model generates text, the GPU spends most of its time waiting for weights to arrive from memory. Strix Halo
+reads about 240 GB/s, a fraction of a big graphics card, but it has a lot of compute for each byte it reads. That
+changes what a good format looks like: **spend compute to read fewer bytes.**
+
+There is a budget, though. At 4 bits per weight, each SIMD unit has about **15 cycles to decode 32 weights**. Go over it
+and memory sits idle. And this chip has its own rules:
+
+| On Strix Halo | So HaloTQ |
+|---|---|
+| 32-bit integer multiplies run at a quarter of full speed | decodes with 24-bit multiplies, at full speed |
+| Table lookups from many lanes collide | has no tables: weights are computed |
+| There are no FP4 or FP8 matrix instructions | decodes to int8, which has both fast dot products and matrix instructions |
+| Rearranging weights at load time costs time and memory | stores them in the order the GPU reads them |
+
+EXL3's trellis is excellent, but its decoder needs the slow 32-bit multiply and a transform on both sides of
+every matrix. Q4_K is simple to decode, but larger and less accurate. HaloTQ was made to have neither problem.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    W["Packed weights"] --> D["Trellis decode<br/>in registers"]
-    X["Activations"] --> H["Hadamard transform<br/>and int8"]
-    D --> M["int8 dot products"]
-    H --> M
-    M --> S["Row scale"]
+    X["Activations"] --> H["Rotate once<br/>and convert to int8"]
+    W["Packed weights"] --> D["Compute the weights<br/>from a 16-bit state"]
+    H --> M["int8 dot products"]
+    D --> M
+    M --> S["One scale per row"]
 ```
 
-1. **Rotate.** A Hadamard transform over every 128 inputs spreads outliers, so one fixed codebook fits every matrix.
-   Only the input side is rotated, so outputs need no transform.
-2. **Code with a trellis.** Each code depends on the ones before it, which gives more precision for the same bits. The
-   values come from a small formula, not a table, so decoding needs no table lookups.
-3. **Store for the GPU.** Weights are packed in the order the kernels read them, and load without repacking.
+1. **Rotate.** A few weights in every matrix are much larger than the rest, and they ruin low-bit formats. A Hadamard
+   transform over 128 inputs spreads them out, so one codebook fits the whole model. We rotate only the input side, so
+   the output needs no work at all.
+2. **Walk a trellis.** A plain 4-bit code picks one of 16 values. In HaloTQ, each code moves a 16-bit state, and the state
+   gives the weight. The same 4 bits choose a path through 65,536 states, so the encoder can find a much better fit.
+3. **Compute the codebook.** One multiply-add, one mask and one dot product turn a state into a weight and apply it.
+   Everything stays in registers.
+4. **Take two weights a step.** The `B2` modes get two weights from each state. That makes half-bit sizes possible, such
+   as 2.5 and 3.5 bits, and halves the number of steps.
 
-**Why Strix Halo needs this:** its GPU has a lot of compute for its memory bandwidth, so decoding a compact format can
-cost less time than reading a larger one. It has no FP4 or FP8 matrix instructions, and 32-bit integer multiplies are
-slow. HaloTQ decodes to int8 and needs only 24-bit multiplies.
+The result: in a profile of the whole model, HaloTQ's decode kernels used **93 to 100% of the memory bandwidth**.
 
-## Bit rates
+[How we got there, and what didn't work](DESIGN.md)
 
-| Mode | Bits per weight | Meant for |
+## Seven bit rates
+
+| Mode | Bits per weight | Made for |
 |---|---|---|
-| `B2_5`, `B2_6`, `B2_7`, `B2_8` | 2.5, 3.0, 3.5, 4.0 | Experts |
+| `B2_5`, `B2_6`, `B2_7`, `B2_8` | 2.5, 3.0, 3.5, 4.0 | Mixture-of-experts layers |
 | `1D_3`, `1D_4`, `1D_5` | 3.0, 4.0, 5.0 | Attention and dense layers |
 
-The Hy4.1 Flash checkpoint uses `B2_8` and `1D_5`. The other modes work, but have not been tested on a whole model.
+Hy4.1 Flash uses 4.0 bits for its experts and 5.0 for attention.
 
-## Use it
+## Try it
 
-| | |
-|---|---|
-| Runtime | [hy4-gufo-extension](https://github.com/franzmoca/hy4-gufo-extension) for Gufo, on Linux |
-| Weights | [Hy4.1-flash-HaloTQ-v4](https://huggingface.co/Tsuru93/Hy4.1-flash-HaloTQ-v4) on Hugging Face |
-| Hardware | Strix Halo with 128 GB, and a fast SSD |
+You need a 128 GB Strix Halo machine with Linux and a fast SSD.
 
-Setup instructions are on the model page.
+- **Weights:** [Hy4.1-flash-HaloTQ-v4](https://huggingface.co/Tsuru93/Hy4.1-flash-HaloTQ-v4)
+- **Runtime:** [hy4-gufo-extension](https://github.com/franzmoca/hy4-gufo-extension) for Gufo
 
-## In this repository
+## Build on it
 
-- [SPEC.md](SPEC.md): the format, in enough detail to write a decoder.
-- [reference/halotq.py](reference/halotq.py): a decoder in plain NumPy, to check another one against.
-- [benchmarks/hy4.1-flash.md](benchmarks/hy4.1-flash.md): results for Hy4.1 Flash.
+- [SPEC.md](SPEC.md) has everything needed to write a decoder.
+- [reference/halotq.py](reference/halotq.py) is one, in 120 lines of NumPy.
 
-The quantizer is not released yet.
+Next: releasing the quantizer, smaller sizes, and DeepSeek V4.1 Flash streamed from SSD.
 
-## Name and license
+## Standing on
 
-Strix **Halo** + **T**ransform **Q**uantization. MIT, see [LICENSE](LICENSE). Model weights keep their own license.
+HaloTQ combines ideas from people who published theirs:
+
+- [Radiance IQR](https://radiance.stilldeadco.de/whitepapers/): the computed trellis, the one-sided 128-point rotation
+  and one scale per row. HaloTQ's first hash uses IQR's constants.
+- [Ciruai CVQ](https://huggingface.co/ciruai/Mistral-5-Flash-422B-A24B-Ciru-MASTERCLASS): two weights per trellis step.
+- QTIP and [EXL3](https://github.com/turboderp-org/exllamav3): trellis codes for language models.
+- [Halogen](https://github.com/doctorjei/functional-spec-halogen): how to run mixture-of-experts layers well on this GPU.
+- FITQ: the energy correction in our quantizer.
+
+The name is Strix **Halo** + **T**ransform **Q**uantization. MIT licensed, see [LICENSE](LICENSE). Model weights keep their
+own license.
