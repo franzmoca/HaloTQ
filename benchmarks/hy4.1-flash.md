@@ -106,5 +106,5 @@ How much worse the model predicts the token that is actually in the text. A posi
   math, chat, Chinese and five European languages, half of them with reasoning. 24 are recorded tool
   conversations written by another model.
 - **Scored:** only tokens the model writes. User turns and tool results are left out.
-- **Reference:** logits of the BF16 original, computed on a rented GPU.
+- **Reference:** logits of the BF16 original.
 - **Calibration of HaloTQ:** 423 other texts, 478,720 tokens, 45% of them reasoning.

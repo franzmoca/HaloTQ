@@ -62,8 +62,6 @@ Rounding each weight to the nearest code is not enough. The quantizer goes throu
 4. It searches all 65,536 trellis states for the best path.
 5. It adjusts each row's scale at the end, so outputs keep their strength.
 
-The current checkpoint took 3.9 hours on one rented L40S, for **$4.48**.
-
 ## Calibrate on what the model really does
 
 The text used for calibration matters as much as the algorithm. Our first full run used mostly web pages. The current
