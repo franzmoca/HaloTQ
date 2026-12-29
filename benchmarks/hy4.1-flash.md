@@ -9,23 +9,41 @@ three quantizations of it on the same machine, in the same runtime.
 | **EXL3 4.0 bpw** ([Xylolabs](https://huggingface.co/Xylolabs/Hy4.1-flash-EXL3-4.0bpw)) | 4.07 bits on average | 4.07 bits on average | 74.9 GiB |
 | **GGUF Q4_K_M** ([AngelSlim](https://huggingface.co/AngelSlim/Hy4.1-flash-GGUF)) | 4.5 bits | mixed | 90.9 GiB |
 
-**In short:** HaloTQ is the fastest of the three at everything we timed. It is closer to the original than Q4_K_M, in 15.5
+**In short:** HaloTQ is the fastest of the three, level with EXL3 only on free writing with the drafter. It is closer to the original than Q4_K_M, in 15.5
 GiB less memory, and level with EXL3 on quality.
 
 ## Speed
 
 | Tokens per second | **HaloTQ** | EXL3 | Q4_K_M | Against EXL3 | Against Q4_K_M |
 |---|---:|---:|---:|---:|---:|
-| Prefill, 64 tokens | **349** | 298 | 290 | +17% | +20% |
-| Prefill, 256 tokens | **722** | 609 | 638 | +18% | +13% |
-| Prefill, 512 tokens | **872** | 766 | 795 | +14% | +10% |
-| Prefill, 2,048 tokens | **998** | 905 | 990 | +10% | +1% |
-| Decode, sampled | **25.4** | 24.1 | 20.7 | +5% | +23% |
-| Decode with DFly2.1, T=0 | **37.6** | 37.2 | – | +1% | – |
-| Decode with DFly2.1, T=0.9 | **36.4** | 34.7 | – | +5% | – |
+| Prefill, 64 tokens | **347** | 298 | 289 | +16% | +20% |
+| Prefill, 256 tokens | **721** | 610 | 638 | +18% | +13% |
+| Prefill, 512 tokens | **867** | 765 | 796 | +13% | +9% |
+| Prefill, 2,048 tokens | **988** | 886 | 981 | +12% | +1% |
+| Decode, sampled | **25.5** | 24.3 | 20.8 | +5% | +23% |
+| Coding agent, with DFly2.1 | **51.6** | 47.6 | 42.2 | +8% | +22% |
+| Free writing, with DFly2.1 | **31.7** | 31.6 | 27.4 | level | +16% |
 
-Prefill and decode are from `gufo bench` on an idle machine; the drafter runs are six prompts of 256 tokens through
-`gufo serve`. Measured on 27 December 2026 with HaloTQ's previous calibration, which has the same layout and size.
+HaloTQ also loads fastest: 14 seconds from an NVMe drive, against 18 for Q4_K_M and 40 for EXL3.
+
+The drafter shines on agent work: code and tool calls are easy to guess, so HaloTQ goes from 25.6 tok/s to over 50. On free
+writing it reaches 31.7.
+
+**Several users.** All tokens written divided by the total time, reading the prompts included:
+
+| Tokens per second, all users | **HaloTQ** | EXL3 | Q4_K_M |
+|---|---:|---:|---:|
+| Coding agent, 1 user | **37.8** | 35.0 | 31.5 |
+| Coding agent, 4 users | **58.5** | 54.1 | 49.5 |
+| Free writing, 4 users | **56.5** | 51.9 | 47.4 |
+
+Every user sends different requests. Users who write the same text share experts and go much faster, so compare these with
+other benchmarks only if they do the same.
+
+Measured on 28 December 2026 on an idle machine, with the same build and drive for all three. Prefill and decode are from
+`gufo bench`; the drafter runs go through `gufo serve` at temperature 0.9. The coding agent is a recorded session of 53 requests, up to 10,700
+tokens long; free writing is ten prompts of up to 512 tokens. With four users, free writing stops at
+256 tokens. All use DFly2.1, one run each.
 
 ## Right answers
 

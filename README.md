@@ -12,18 +12,18 @@ HaloTQ is the answer: **the accuracy of a trellis code, at a speed that beats pl
 
 | | **HaloTQ** | EXL3 4.0 bpw | GGUF Q4_K_M |
 |---|---:|---:|---:|
-| Decode | **25.4 tok/s** | 24.1 | 20.7 |
-| Decode with the DFly2.1 drafter | **36.4 tok/s** | 34.7 | – |
-| Prefill, 512 tokens | **872 tok/s** | 766 | 795 |
-| Prefill, 2,048 tokens | **998 tok/s** | 905 | 990 |
+| Decode | **25.5 tok/s** | 24.3 | 20.8 |
+| Coding agent, with the DFly2.1 drafter | **51.6 tok/s** | 47.6 | 42.2 |
+| Prefill, 512 tokens | **867 tok/s** | 765 | 796 |
+| Prefill, 2,048 tokens | **988 tok/s** | 886 | 981 |
 | Same top token as BF16 | **96.81%** | 96.61% | 96.49% |
 | KL from BF16 (lower is better) | **0.0141** | 0.0144 | 0.0155 |
 | Memory for weights | 75.4 GiB | **74.9 GiB** | 90.9 GiB |
 
 - **Against Q4_K_M:** 23% faster decoding, closer to the original model, and 15.5 GiB of memory back for context,
   images or a drafter.
-- **Against EXL3:** faster at everything we timed, and level on quality. HaloTQ matches BF16's top token more often,
-  EXL3 is ahead on NLL.
+- **Against EXL3:** faster prefill, decoding and agent work, level on free writing with the drafter, and level on quality.
+  HaloTQ matches BF16's top token more often, EXL3 is ahead on NLL.
 
 [Every category and how it was measured](benchmarks/hy4.1-flash.md)
 
