@@ -42,6 +42,11 @@ values have a correlation of 0.004.
 At 2 bits per weight, it left `B2` within **0.07%** of the error of the one-weight trellis. Half-bit sizes came almost
 for free.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/codebook-dark.svg">
+  <img src="assets/codebook-light.svg" alt="Left: the values of all 65,536 states form a bell curve. Right: the two weights of each state form a round cloud, so they are unrelated.">
+</picture>
+
 A cheaper version, `B1`, got both values from one hash. It was no faster and less accurate, so we dropped it.
 
 ## Spend the bits where they count
@@ -72,13 +77,14 @@ Nothing else changed: same recipe, same size, same speed. KL from BF16 fell by 1
 
 ## Then make it fast
 
-The first kernels ran prefill at 606 tokens per second. The same layout now reaches 998.
+The first kernels ran prefill at 606 tokens per second. The same layout now reaches 1,074, on a prompt of 2,048 tokens.
 
 - **Decode** uses 93 to 100% of the memory bandwidth in a profile of the whole model.
 - **Verifying drafts** reads each weight once for all the drafted tokens, and gives results bit-identical to decoding one
   token at a time.
-- **Prefill** decodes weights straight into int8 matrix instructions.
-- **Loading** copies the file to the GPU as it is. From the same drive, it was 1.8 times faster than EXL3.
+- **Prefill** decodes weights straight into int8 matrix instructions, in tiles large enough that each weight is decoded once for 256
+  tokens in the biggest attention matrices.
+- **Loading** copies the file to the GPU as it is.
 
 ## What didn't work
 

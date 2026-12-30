@@ -59,6 +59,13 @@ symbol = (code >> ((steps - 1 - i) * step_bits)) & (2^step_bits - 1)
 s      = ((s << step_bits) | symbol) & 0xFFFF
 ```
 
+Three steps of a `V = 1`, 4-bit mode:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/trellis-dark.svg">
+  <img src="assets/trellis-light.svg" alt="Three decoding steps. Each shifts four new bits into a 16-bit state, and the state is turned into a weight.">
+</picture>
+
 **Values.** The new state gives `V` integers from -126 to 126:
 
 ```c

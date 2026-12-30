@@ -9,41 +9,60 @@ three quantizations of it on the same machine, in the same runtime.
 | **EXL3 4.0 bpw** ([Xylolabs](https://huggingface.co/Xylolabs/Hy4.1-flash-EXL3-4.0bpw)) | 4.07 bits on average | 4.07 bits on average | 74.9 GiB |
 | **GGUF Q4_K_M** ([AngelSlim](https://huggingface.co/AngelSlim/Hy4.1-flash-GGUF)) | 4.5 bits | mixed | 90.9 GiB |
 
-**In short:** HaloTQ is the fastest of the three, level with EXL3 only on free writing with the drafter. It is closer to the original than Q4_K_M, in 15.5
-GiB less memory, and level with EXL3 on quality.
+**In short:** HaloTQ is the fastest of the three in every row of the speed benchmark. It is closer to the original than Q4_K_M, in 15.5 GiB
+less memory, and level with EXL3 on quality.
+
+[Speed](#speed) · [Several users](#several-users) · [Right answers](#right-answers) ·
+[Closeness to the original](#closeness-to-the-original) · [Method](#method)
 
 ## Speed
 
-| Tokens per second | **HaloTQ** | EXL3 | Q4_K_M | Against EXL3 | Against Q4_K_M |
-|---|---:|---:|---:|---:|---:|
-| Prefill, 64 tokens | **347** | 298 | 289 | +16% | +20% |
-| Prefill, 256 tokens | **721** | 610 | 638 | +18% | +13% |
-| Prefill, 512 tokens | **867** | 765 | 796 | +13% | +9% |
-| Prefill, 2,048 tokens | **988** | 886 | 981 | +12% | +1% |
-| Decode, sampled | **25.5** | 24.3 | 20.8 | +5% | +23% |
-| Coding agent, with DFly2.1 | **51.6** | 47.6 | 42.2 | +8% | +22% |
-| Free writing, with DFly2.1 | **31.7** | 31.6 | 27.4 | level | +16% |
+All speeds are in tokens per second. "Context" is what the model has already read when the measurement starts.
 
-HaloTQ also loads fastest: 14 seconds from an NVMe drive, against 18 for Q4_K_M and 40 for EXL3.
+| Context | Prefill, **HaloTQ** | EXL3 | Q4_K_M | Decode, **HaloTQ** | EXL3 | Q4_K_M |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4,096 | **926** | 804 | 889 | **25.2** | 23.8 | 20.6 |
+| 8,192 | **916** | 805 | 877 | **25.1** | 23.7 | 20.5 |
+| 16,384 | **888** | 777 | 856 | **25.1** | 23.6 | 20.5 |
+| 32,768 | **842** | 744 | 814 | **24.7** | 23.4 | 20.3 |
 
-The drafter shines on agent work: code and tool calls are easy to guess, so HaloTQ goes from 25.6 tok/s to over 50. On free
-writing it reaches 31.7.
+HaloTQ reads prompts 13 to 15% faster than EXL3 and 3 to 4% faster than Q4_K_M. It writes 6% faster than EXL3 and 22% faster than
+Q4_K_M.
 
-**Several users.** All tokens written divided by the total time, reading the prompts included:
+**With the drafter.** DFly2.1 guesses the next tokens, and the model checks them all at once. How much that helps depends on how
+predictable the text is:
 
-| Tokens per second, all users | **HaloTQ** | EXL3 | Q4_K_M |
-|---|---:|---:|---:|
-| Coding agent, 1 user | **37.8** | 35.0 | 31.5 |
-| Coding agent, 4 users | **58.5** | 54.1 | 49.5 |
-| Free writing, 4 users | **56.5** | 51.9 | 47.4 |
+| Context | Prose, **HaloTQ** | EXL3 | Q4_K_M | Copying, **HaloTQ** | EXL3 | Q4_K_M |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4,096 | **34.5** | 32.4 | 28.7 | **111.4** | 95.4 | 91.2 |
+| 8,192 | **35.4** | 32.1 | 27.8 | **119.5** | 101.7 | 96.0 |
+| 16,384 | **37.7** | 29.8 | 30.9 | **112.4** | 95.7 | 90.0 |
+| 32,768 | **32.0** | 30.6 | 26.2 | **107.3** | 93.1 | 81.7 |
 
-Every user sends different requests. Users who write the same text share experts and go much faster, so compare these with
-other benchmarks only if they do the same.
+Each format writes slightly different prose, so the drafter guesses better on some texts than on others. That is why HaloTQ's lead over
+EXL3 on prose varies from 5 to 27%.
 
-Measured on 28 December 2026 on an idle machine, with the same build and drive for all three. Prefill and decode are from
-`gufo bench`; the drafter runs go through `gufo serve` at temperature 0.9. The coding agent is a recorded session of 53 requests, up to 10,700
-tokens long; free writing is ten prompts of up to 512 tokens. With four users, free writing stops at
-256 tokens. All use DFly2.1, one run each.
+**Loading** takes 16 seconds for HaloTQ and 18 for Q4_K_M, from a cold start to a ready server. EXL3 took 52, but from a slower drive.
+
+**Memory in use** peaks at 90.0 GiB for HaloTQ, 89.7 for EXL3 and 105.2 for Q4_K_M, with 16K tokens of context and the vision encoder.
+
+### Several users
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/users-dark.svg">
+  <img src="../assets/users-light.svg" alt="Line charts of total speed for 1 to 8 users, without and with the drafter. HaloTQ leads at every point.">
+</picture>
+
+| Users | No drafter, **HaloTQ** | EXL3 | Q4_K_M | Drafter, prose, **HaloTQ** | EXL3 | Q4_K_M | Drafter, copying, **HaloTQ** | EXL3 | Q4_K_M |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | **25.2** | 23.8 | 20.5 | **36.2** | 31.7 | 28.3 | **117.0** | 99.9 | 93.3 |
+| 2 | **45.7** | 43.6 | 37.7 | **61.2** | 52.2 | 47.4 | **148.0** | 118.9 | 117.8 |
+| 4 | **77.3** | 73.4 | 64.3 | **96.6** | 82.9 | 74.2 | **172.7** | 132.6 | 135.5 |
+| 6 | **101.7** | 93.3 | 81.9 | **101.4** | 93.3 | 81.8 | **152.8** | 103.4 | 120.7 |
+| 8 | **122.6** | 111.8 | 94.9 | **122.3** | 111.6 | 94.8 | **181.6** | 127.0 | 138.9 |
+
+These are totals over all users, for writing only. Every user sends the same prompt, so they share experts, which makes everything
+faster. **People asking different things will see less.**
 
 ## Right answers
 
@@ -66,6 +85,11 @@ Q4_K_M. BF16 ran through an API, the others on Strix Halo.
 ## Closeness to the original
 
 A quantized model should behave like the original, token by token. We compared all three with BF16 on 85,366 tokens.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/quality-dark.svg">
+  <img src="../assets/quality-light.svg" alt="KL of EXL3 and Q4_K_M compared with HaloTQ, by category, with 95% intervals. Q4_K_M is further from BF16 overall, EXL3 is level.">
+</picture>
 
 - **Top token:** HaloTQ agrees with BF16 most often, ahead of both.
 - **KL:** HaloTQ beats Q4_K_M and is level with EXL3. It leads both on code, math and tools.
@@ -120,9 +144,24 @@ How much worse the model predicts the token that is actually in the text. A posi
 
 ## Method
 
+**Speed**
+
+- **Machine:** Ryzen AI Max+ 395 with Radeon 8060S and 128 GB, Linux 7.3, ROCm 10.1.
+- **Benchmark:** 30 December 2026, Hy4 extension 0.7.0 (commit `5abd0a5`) on Gufo v0.45.0, through `gufo serve`. 2,048 tokens
+  read and 128 written, greedy, thinking off, one timed run per cell after a warm-up. The
+  [extension's page](https://github.com/franzmoca/hy4-gufo-extension/blob/main/docs/hy4.1-flash/BENCHMARKS.md) has the settings and raw results.
+- EXL3 is stored on a slower drive (PCIe 3 instead of 4).
+
+**Quality**
+
 - **Test text:** 312 pieces of conversation in Hy4.1's chat format. 288 are Hy4.1's own replies to prompts in code,
   math, chat, Chinese and five European languages, half of them with reasoning. 24 are recorded tool
   conversations written by another model.
 - **Scored:** only tokens the model writes. User turns and tool results are left out.
 - **Reference:** logits of the BF16 original.
-- **Calibration of HaloTQ:** 423 other texts, 478,720 tokens, 45% of them reasoning.
+- **Intervals:** resampled over whole pieces of text, not corrected for the number of comparisons. A few category results may be chance.
+- **Calibration of HaloTQ:** 423 other texts, 478,720 tokens, 45% of them reasoning. They come from the same kinds of sources as
+  the test text, with different prompts, so HaloTQ may gain less on other text.
+- **Build:** 28 December 2026, before the last speed work. That changed how some values round, and perplexity did not get worse on HaloTQ and
+  Q4_K_M. EXL3 was not scored again.
+- **Right answers:** one greedy run of 115 questions each, so a gap of a few answers can be chance.
