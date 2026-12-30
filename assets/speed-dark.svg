@@ -2,7 +2,7 @@
 <rect width="860" height="330" rx="8" fill="#0d1117"/>
 <text x="24.0" y="34.0" font-size="17" fill="#efefef" text-anchor="start" font-weight="600">Hy4.1 Flash on Strix Halo, tokens per second</text>
 <text x="24.0" y="55.0" font-size="13" fill="#9c9c9c" text-anchor="start" font-weight="400">One user, after 4,096 tokens of context. Longer is faster.</text>
-<text x="24.0" y="92.0" font-size="14" fill="#efefef" text-anchor="start" font-weight="600">Reading the prompt</text>
+<text x="24.0" y="92.0" font-size="14" fill="#efefef" text-anchor="start" font-weight="600">Prefill</text>
 <text x="24.0" y="120.0" font-size="13" fill="#9c9c9c" text-anchor="start" font-weight="400">HaloTQ</text>
 <path d="M86.0 106.0h266.0a4 4 0 0 1 4 4v11.0a4 4 0 0 1 -4 4h-266.0z" fill="#338ced"/>
 <text x="364.0" y="120.0" font-size="13" fill="#efefef" text-anchor="start" font-weight="600">926</text>
@@ -12,7 +12,7 @@
 <text x="24.0" y="172.0" font-size="13" fill="#9c9c9c" text-anchor="start" font-weight="400">Q4_K_M</text>
 <path d="M86.0 158.0h255.2a4 4 0 0 1 4 4v11.0a4 4 0 0 1 -4 4h-255.2z" fill="#00a888"/>
 <text x="353.2" y="172.0" font-size="13" fill="#efefef" text-anchor="start" font-weight="400">889</text>
-<text x="442.0" y="92.0" font-size="14" fill="#efefef" text-anchor="start" font-weight="600">Writing</text>
+<text x="442.0" y="92.0" font-size="14" fill="#efefef" text-anchor="start" font-weight="600">Autoregressive decode</text>
 <text x="442.0" y="120.0" font-size="13" fill="#9c9c9c" text-anchor="start" font-weight="400">HaloTQ</text>
 <path d="M504.0 106.0h266.0a4 4 0 0 1 4 4v11.0a4 4 0 0 1 -4 4h-266.0z" fill="#338ced"/>
 <text x="782.0" y="120.0" font-size="13" fill="#efefef" text-anchor="start" font-weight="600">25.2</text>
@@ -22,7 +22,7 @@
 <text x="442.0" y="172.0" font-size="13" fill="#9c9c9c" text-anchor="start" font-weight="400">Q4_K_M</text>
 <path d="M504.0 158.0h216.7a4 4 0 0 1 4 4v11.0a4 4 0 0 1 -4 4h-216.7z" fill="#00a888"/>
 <text x="732.7" y="172.0" font-size="13" fill="#efefef" text-anchor="start" font-weight="400">20.6</text>
-<text x="24.0" y="212.0" font-size="14" fill="#efefef" text-anchor="start" font-weight="600">Writing prose, with the drafter</text>
+<text x="24.0" y="212.0" font-size="14" fill="#efefef" text-anchor="start" font-weight="600">DFly2.1 decode, prose</text>
 <text x="24.0" y="240.0" font-size="13" fill="#9c9c9c" text-anchor="start" font-weight="400">HaloTQ</text>
 <path d="M86.0 226.0h266.0a4 4 0 0 1 4 4v11.0a4 4 0 0 1 -4 4h-266.0z" fill="#338ced"/>
 <text x="364.0" y="240.0" font-size="13" fill="#efefef" text-anchor="start" font-weight="600">34.5</text>
@@ -32,7 +32,7 @@
 <text x="24.0" y="292.0" font-size="13" fill="#9c9c9c" text-anchor="start" font-weight="400">Q4_K_M</text>
 <path d="M86.0 278.0h220.6a4 4 0 0 1 4 4v11.0a4 4 0 0 1 -4 4h-220.6z" fill="#00a888"/>
 <text x="318.6" y="292.0" font-size="13" fill="#efefef" text-anchor="start" font-weight="400">28.7</text>
-<text x="442.0" y="212.0" font-size="14" fill="#efefef" text-anchor="start" font-weight="600">Copying text, with the drafter</text>
+<text x="442.0" y="212.0" font-size="14" fill="#efefef" text-anchor="start" font-weight="600">DFly2.1 decode, copying text</text>
 <text x="442.0" y="240.0" font-size="13" fill="#9c9c9c" text-anchor="start" font-weight="400">HaloTQ</text>
 <path d="M504.0 226.0h266.0a4 4 0 0 1 4 4v11.0a4 4 0 0 1 -4 4h-266.0z" fill="#338ced"/>
 <text x="782.0" y="240.0" font-size="13" fill="#efefef" text-anchor="start" font-weight="600">111.4</text>

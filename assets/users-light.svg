@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 370" width="860" height="370" role="img" aria-label="Total tokens per second for 1 to 8 users" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
 <rect width="860" height="370" rx="8" fill="#ffffff"/>
 <text x="24.0" y="34.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">Total tokens per second for 1 to 8 users</text>
-<text x="24.0" y="55.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Decoding only, everyone sends the same prompt. From 6 users on, the drafter pauses.</text>
+<text x="24.0" y="55.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Everyone sends the same prompt. From 6 users on, the drafter pauses.</text>
 <rect x="24.0" y="72.0" width="11.0" height="11.0" rx="3" fill="#257de0"/>
 <text x="41.0" y="82.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">HaloTQ</text>
 <rect x="103.6" y="72.0" width="11.0" height="11.0" rx="3" fill="#f47230"/>
 <text x="120.6" y="82.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">EXL3</text>
 <rect x="168.0" y="72.0" width="11.0" height="11.0" rx="3" fill="#00b894"/>
 <text x="185.0" y="82.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Q4_K_M</text>
-<text x="24.0" y="112.0" font-size="14" fill="#191919" text-anchor="start" font-weight="600">No drafter</text>
+<text x="24.0" y="112.0" font-size="14" fill="#191919" text-anchor="start" font-weight="600">Autoregressive decode</text>
 <line x1="60.0" y1="320.0" x2="370.0" y2="320.0" stroke="#b5b5b5" stroke-width="1" stroke-linecap="round"/>
 <text x="52.0" y="324.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">0</text>
 <line x1="60.0" y1="282.4" x2="370.0" y2="282.4" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>
@@ -48,7 +48,7 @@
 <circle cx="284.9" cy="167.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <circle cx="370.0" cy="135.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="379.0" y="139.6" font-size="13" fill="#191919" text-anchor="start" font-weight="600">123</text>
-<text x="442.0" y="112.0" font-size="14" fill="#191919" text-anchor="start" font-weight="600">With the DFly2.1 drafter, prose</text>
+<text x="442.0" y="112.0" font-size="14" fill="#191919" text-anchor="start" font-weight="600">DFly2.1 decode, prose</text>
 <line x1="478.0" y1="320.0" x2="788.0" y2="320.0" stroke="#b5b5b5" stroke-width="1" stroke-linecap="round"/>
 <text x="470.0" y="324.0" font-size="12" fill="#666666" text-anchor="end" font-weight="400">0</text>
 <line x1="478.0" y1="282.4" x2="788.0" y2="282.4" stroke="#e4e4e4" stroke-width="1" stroke-linecap="round"/>

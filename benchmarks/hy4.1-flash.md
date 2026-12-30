@@ -19,17 +19,17 @@ less memory, and level with EXL3 on quality.
 
 All speeds are in tokens per second. "Context" is what the model has already read when the measurement starts.
 
-| Context | Prefill, **HaloTQ** | EXL3 | Q4_K_M | Decode, **HaloTQ** | EXL3 | Q4_K_M |
+| Context | Prefill, **HaloTQ** | EXL3 | Q4_K_M | Autoregressive decode, **HaloTQ** | EXL3 | Q4_K_M |
 |---:|---:|---:|---:|---:|---:|---:|
 | 4,096 | **926** | 804 | 889 | **25.2** | 23.8 | 20.6 |
 | 8,192 | **916** | 805 | 877 | **25.1** | 23.7 | 20.5 |
 | 16,384 | **888** | 777 | 856 | **25.1** | 23.6 | 20.5 |
 | 32,768 | **842** | 744 | 814 | **24.7** | 23.4 | 20.3 |
 
-HaloTQ reads prompts 13 to 15% faster than EXL3 and 3 to 4% faster than Q4_K_M. It writes 6% faster than EXL3 and 22% faster than
+HaloTQ's prefill is 13 to 15% faster than EXL3's and 3 to 4% faster than Q4_K_M's. It decodes 6% faster than EXL3 and 22% faster than
 Q4_K_M.
 
-**With the drafter.** DFly2.1 guesses the next tokens, and the model checks them all at once. How much that helps depends on how
+**DFly2.1 decode.** The drafter guesses the next tokens, and the model checks them all at once. How much that helps depends on how
 predictable the text is:
 
 | Context | Prose, **HaloTQ** | EXL3 | Q4_K_M | Copying, **HaloTQ** | EXL3 | Q4_K_M |
@@ -53,7 +53,7 @@ EXL3 on prose varies from 5 to 27%.
   <img src="../assets/users-light.svg" alt="Line charts of total speed for 1 to 8 users, without and with the drafter. HaloTQ leads at every point.">
 </picture>
 
-| Users | No drafter, **HaloTQ** | EXL3 | Q4_K_M | Drafter, prose, **HaloTQ** | EXL3 | Q4_K_M | Drafter, copying, **HaloTQ** | EXL3 | Q4_K_M |
+| Users | Autoregressive, **HaloTQ** | EXL3 | Q4_K_M | DFly2.1, prose, **HaloTQ** | EXL3 | Q4_K_M | DFly2.1, copying, **HaloTQ** | EXL3 | Q4_K_M |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | **25.2** | 23.8 | 20.5 | **36.2** | 31.7 | 28.3 | **117.0** | 99.9 | 93.3 |
 | 2 | **45.7** | 43.6 | 37.7 | **61.2** | 52.2 | 47.4 | **148.0** | 118.9 | 117.8 |
@@ -61,7 +61,7 @@ EXL3 on prose varies from 5 to 27%.
 | 6 | **101.7** | 93.3 | 81.9 | **101.4** | 93.3 | 81.8 | **152.8** | 103.4 | 120.7 |
 | 8 | **122.6** | 111.8 | 94.9 | **122.3** | 111.6 | 94.8 | **181.6** | 127.0 | 138.9 |
 
-These are totals over all users, for writing only. Every user sends the same prompt, so they share experts, which makes everything
+These are totals over all users, for decoding only. Every user sends the same prompt, so they share experts, which makes everything
 faster. **People asking different things will see less.**
 
 ### Real sessions
@@ -72,14 +72,14 @@ one with EXL3, with DFly2.1 and the model's default sampling (temperature 0.9). 
 | | **HaloTQ** | EXL3 |
 |---|---:|---:|
 | Requests | 26 | 29 |
-| Tokens written, reasoning included | 36,656 | 36,830 |
-| Writing, tok/s | **46.2** | 43.7 |
+| Tokens generated, reasoning included | 36,656 | 36,830 |
+| DFly2.1 decode, tok/s | **46.2** | 43.7 |
 | Time per draft round, ms | **65.8** | 68.0 |
 | Tokens per draft round | 3.04 | 2.98 |
 | Drafts accepted | 84.7% | 83.7% |
-| Reading about 1,000 new tokens at 38K context, tok/s | **677** | 592 |
+| Prefill of about 1,000 new tokens at 38K context, tok/s | **677** | 592 |
 
-HaloTQ wrote 6% faster. The part we can be sure of is the time per round: for drafts of the same length at the same context, EXL3 needs 4.0% more
+HaloTQ decoded 6% faster. The part we can be sure of is the time per round: for drafts of the same length at the same context, EXL3 needs 4.0% more
 (95% interval: 3.1 to 5.2%). The rest comes from slightly more accepted drafts, which depends on what each model happened to write.
 Two sessions can't settle that part, and they say nothing about quality.
 
@@ -167,7 +167,7 @@ How much worse the model predicts the token that is actually in the text. A posi
 
 - **Machine:** Ryzen AI Max+ 395 with Radeon 8060S and 128 GB, Linux 7.3, ROCm 10.1.
 - **Benchmark:** 30 December 2026, Hy4 extension 0.7.0 (commit `5abd0a5`) on Gufo v0.45.0, through `gufo serve`. 2,048 tokens
-  read and 128 written, greedy, thinking off, one timed run per cell after a warm-up. The
+  of prefill and 128 of decode, greedy, thinking off, one timed run per cell after a warm-up. The
   [extension's page](https://github.com/franzmoca/hy4-gufo-extension/blob/main/docs/hy4.1-flash/BENCHMARKS.md) has the settings and raw results.
 - **Real sessions:** 30 December 2026, extension 0.7.0, one session per format, one request at a time, read from the server's log. The interval comes
   from resampling the requests. The EXL3 session went on to 72,000 tokens; all 51 of its requests average 43.8 tok/s.

@@ -54,9 +54,9 @@ class Svg:
 
 
 def speed(th, mode):
-    panels = [("Reading the prompt", [926, 804, 889], "{:.0f}"), ("Writing", [25.2, 23.8, 20.6], "{:.1f}"),
-              ("Writing prose, with the drafter", [34.5, 32.4, 28.7], "{:.1f}"),
-              ("Copying text, with the drafter", [111.4, 95.4, 91.2], "{:.1f}")]
+    panels = [("Prefill", [926, 804, 889], "{:.0f}"), ("Autoregressive decode", [25.2, 23.8, 20.6], "{:.1f}"),
+              ("DFly2.1 decode, prose", [34.5, 32.4, 28.7], "{:.1f}"),
+              ("DFly2.1 decode, copying text", [111.4, 95.4, 91.2], "{:.1f}")]
     s = Svg(860, 330, th, "Speed of HaloTQ, EXL3 and Q4_K_M in tokens per second")
     s.text(24, 34, "Hy4.1 Flash on Strix Halo, tokens per second", 17, weight=600)
     s.text(24, 55, "One user, after 4,096 tokens of context. Longer is faster.", 13, "muted")
@@ -74,12 +74,12 @@ def speed(th, mode):
 
 def users(th, mode):
     n = [1, 2, 4, 6, 8]
-    panels = [("No drafter", [[25.2, 45.7, 77.3, 101.7, 122.6], [23.8, 43.6, 73.4, 93.3, 111.8], [20.5, 37.7, 64.3, 81.9, 94.9]]),
-              ("With the DFly2.1 drafter, prose", [[36.2, 61.2, 96.6, 101.4, 122.3], [31.7, 52.2, 82.9, 93.3, 111.6],
+    panels = [("Autoregressive decode", [[25.2, 45.7, 77.3, 101.7, 122.6], [23.8, 43.6, 73.4, 93.3, 111.8], [20.5, 37.7, 64.3, 81.9, 94.9]]),
+              ("DFly2.1 decode, prose", [[36.2, 61.2, 96.6, 101.4, 122.3], [31.7, 52.2, 82.9, 93.3, 111.6],
                                                    [28.3, 47.4, 74.2, 81.8, 94.8]])]
     s = Svg(860, 370, th, "Total tokens per second for 1 to 8 users")
     s.text(24, 34, "Total tokens per second for 1 to 8 users", 17, weight=600)
-    s.text(24, 55, "Decoding only, everyone sends the same prompt. From 6 users on, the drafter pauses.", 13, "muted")
+    s.text(24, 55, "Everyone sends the same prompt. From 6 users on, the drafter pauses.", 13, "muted")
     s.legend(24, 82)
     for p, (title, rows) in enumerate(panels):
         x0, x1, y0, y1 = 60 + p * 418, 370 + p * 418, 320, 132

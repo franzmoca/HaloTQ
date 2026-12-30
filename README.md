@@ -31,10 +31,10 @@ layer. This is how three versions of it run on the same Strix Halo machine:
 | | **HaloTQ 4.0 bpw** | EXL3 4.0 bpw | GGUF Q4_K_M |
 |---|---:|---:|---:|
 | Prefill, tok/s | **926** | 804 | 889 |
-| Decode, tok/s | **25.2** | 23.8 | 20.6 |
-| Decode with the DFly2.1 drafter, prose, tok/s | **34.5** | 32.4 | 28.7 |
-| Decode with the DFly2.1 drafter, copying text, tok/s | **111.4** | 95.4 | 91.2 |
-| 8 users together, tok/s | **122.6** | 111.8 | 94.9 |
+| Autoregressive decode, tok/s | **25.2** | 23.8 | 20.6 |
+| DFly2.1 decode, prose, tok/s | **34.5** | 32.4 | 28.7 |
+| DFly2.1 decode, copying text, tok/s | **111.4** | 95.4 | 91.2 |
+| Autoregressive decode, 8 users in total, tok/s | **122.6** | 111.8 | 94.9 |
 | Memory for weights, GiB | 75.4 | **74.9** | 90.9 |
 | Same top token as BF16 | **96.81%** | 96.61% | 96.49% |
 | KL from BF16 (lower is better) | **0.0141** | 0.0144 | 0.0155 |
@@ -44,9 +44,10 @@ layer. This is how three versions of it run on the same Strix Halo machine:
   images or a drafter.
 - **Against EXL3:** 15% faster prefill and 6% faster decoding in the same memory. Quality is level: HaloTQ matches BF16's
   top token more often, EXL3 is ahead on NLL, and the difference in KL is too small to measure.
-- **In real use:** in two similar agent sessions with the drafter, HaloTQ wrote [46.2 tok/s and EXL3 43.7](benchmarks/hy4.1-flash.md#real-sessions).
+- **In real use:** in two similar agent sessions with the drafter, HaloTQ decoded at [46.2 tok/s and EXL3 at 43.7](benchmarks/hy4.1-flash.md#real-sessions).
 
-Speeds are for one user after 4,096 tokens of context, unless the row says otherwise.
+Speeds are for one user after 4,096 tokens of context, unless the row says otherwise. DFly2.1
+is Tencent's drafter for speculative decoding.
 [All results, by context length, users and kind of text](benchmarks/hy4.1-flash.md)
 
 ## Try it
