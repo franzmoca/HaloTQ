@@ -12,7 +12,7 @@ three quantizations of it on the same machine, in the same runtime.
 **In short:** HaloTQ is the fastest of the three in every row of the speed benchmark. It is closer to the original than Q4_K_M, in 15.5 GiB
 less memory, and level with EXL3 on quality.
 
-[Speed](#speed) · [Several users](#several-users) · [Right answers](#right-answers) ·
+[Speed](#speed) · [Several users](#several-users) · [Real sessions](#real-sessions) · [Right answers](#right-answers) ·
 [Closeness to the original](#closeness-to-the-original) · [Method](#method)
 
 ## Speed
@@ -63,6 +63,25 @@ EXL3 on prose varies from 5 to 27%.
 
 These are totals over all users, for writing only. Every user sends the same prompt, so they share experts, which makes everything
 faster. **People asking different things will see less.**
+
+### Real sessions
+
+A benchmark repeats the same request. For everyday use, we compared two similar sessions in the [pi](https://github.com/earendil-works/pi) agent, one with HaloTQ and
+one with EXL3, with DFly2.1 and the model's default sampling (temperature 0.9). These are all requests with up to 48,000 tokens of context:
+
+| | **HaloTQ** | EXL3 |
+|---|---:|---:|
+| Requests | 26 | 29 |
+| Tokens written, reasoning included | 36,656 | 36,830 |
+| Writing, tok/s | **46.2** | 43.7 |
+| Time per draft round, ms | **65.8** | 68.0 |
+| Tokens per draft round | 3.04 | 2.98 |
+| Drafts accepted | 84.7% | 83.7% |
+| Reading about 1,000 new tokens at 38K context, tok/s | **677** | 592 |
+
+HaloTQ wrote 6% faster. The part we can be sure of is the time per round: for drafts of the same length at the same context, EXL3 needs 4.0% more
+(95% interval: 3.1 to 5.2%). The rest comes from slightly more accepted drafts, which depends on what each model happened to write.
+Two sessions can't settle that part, and they say nothing about quality.
 
 ## Right answers
 
@@ -150,6 +169,8 @@ How much worse the model predicts the token that is actually in the text. A posi
 - **Benchmark:** 30 December 2026, Hy4 extension 0.7.0 (commit `5abd0a5`) on Gufo v0.45.0, through `gufo serve`. 2,048 tokens
   read and 128 written, greedy, thinking off, one timed run per cell after a warm-up. The
   [extension's page](https://github.com/franzmoca/hy4-gufo-extension/blob/main/docs/hy4.1-flash/BENCHMARKS.md) has the settings and raw results.
+- **Real sessions:** 30 December 2026, extension 0.7.0, one session per format, one request at a time, read from the server's log. The interval comes
+  from resampling the requests. The EXL3 session went on to 72,000 tokens; all 51 of its requests average 43.8 tok/s.
 - EXL3 is stored on a slower drive (PCIe 3 instead of 4).
 
 **Quality**

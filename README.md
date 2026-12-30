@@ -44,6 +44,7 @@ layer. This is how three versions of it run on the same Strix Halo machine:
   images or a drafter.
 - **Against EXL3:** 15% faster prefill and 6% faster decoding in the same memory. Quality is level: HaloTQ matches BF16's
   top token more often, EXL3 is ahead on NLL, and the difference in KL is too small to measure.
+- **In real use:** in two similar agent sessions with the drafter, HaloTQ wrote [46.2 tok/s and EXL3 43.7](benchmarks/hy4.1-flash.md#real-sessions).
 
 Speeds are for one user after 4,096 tokens of context, unless the row says otherwise.
 [All results, by context length, users and kind of text](benchmarks/hy4.1-flash.md)
