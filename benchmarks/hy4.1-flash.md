@@ -12,7 +12,7 @@ three quantizations of it on the same machine, in the same runtime.
 **In short:** HaloTQ is the fastest of the three in every row of the speed benchmark. It is closer to the original than Q4_K_M, in 15.5 GiB
 less memory, and level with EXL3 on quality.
 
-[Speed](#speed) · [Several users](#several-users) · [Real sessions](#real-sessions) · [Right answers](#right-answers) ·
+[Speed](#speed) · [Several users](#several-users) · [Real sessions](#real-sessions) · [Short Eval Bench](#short-eval-bench) ·
 [Closeness to the original](#closeness-to-the-original) · [Method](#method)
 
 ## Speed
@@ -83,10 +83,10 @@ HaloTQ decoded 6% faster. The part we can be sure of is the time per round: for 
 (95% interval: 3.1 to 5.2%). The rest comes from slightly more accepted drafts, which depends on what each model happened to write.
 Two sessions can't settle that part, and they say nothing about quality.
 
-## Right answers
+## Short Eval Bench
 
-Can the model still do the work? We gave each version the same 115 questions from public tests, with greedy decoding,
-and checked every answer with code.
+Can the model still do the work? We gave each version the same 115 questions from public benchmarks and
+checked every answer with code. All ran with greedy decoding (temperature 0), once per version.
 
 | Test | What it asks | Questions | BF16 | **HaloTQ** | EXL3 | Q4_K_M |
 |---|---|---:|---:|---:|---:|---:|
@@ -185,4 +185,4 @@ How much worse the model predicts the token that is actually in the text. A posi
   the test text, with different prompts, so HaloTQ may gain less on other text.
 - **Build:** 28 December 2026, before the last speed work. That changed how some values round, and perplexity did not get worse on HaloTQ and
   Q4_K_M. EXL3 was not scored again.
-- **Right answers:** one greedy run of 115 questions each, so a gap of a few answers can be chance.
+- **Short Eval Bench:** one greedy run of 115 questions each, so a gap of a few answers can be chance.
